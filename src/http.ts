@@ -72,8 +72,8 @@ function requireBearer(token: string) {
   };
 }
 
-function badRequest(res: Response, message: string) {
-  res.status(400).json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null });
+function badRequest(res: Response, message: string, status = 400) {
+  res.status(status).json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null });
 }
 
 export interface HttpApp {
@@ -88,8 +88,8 @@ export function createHttpApp(
   newServer: () => McpServer,
   now: () => number = Date.now,
 ): HttpApp {
-  const transports: Record<string, StreamableHTTPServerTransport> = {};
-  const lastSeen: Record<string, number> = {};
+  const transports: Record<string, StreamableHTTPServerTransport> = Object.create(null);
+  const lastSeen: Record<string, number> = Object.create(null);
   const app = createMcpExpressApp({ host: config.host });
   app.use("/mcp", requireBearer(config.bearerToken));
 
@@ -123,6 +123,8 @@ export function createHttpApp(
         const server = newServer();
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
+      } else if (sessionId) {
+        badRequest(res, "Session not found; initialize a new session", 404);
       } else {
         badRequest(res, "Bad request: send initialize first or include mcp-session-id header");
       }
@@ -139,7 +141,7 @@ export function createHttpApp(
       touch(sessionId);
       await transports[sessionId].handleRequest(req, res);
     } else {
-      badRequest(res, "Invalid or missing session ID");
+      badRequest(res, "Invalid or missing session ID", sessionId ? 404 : 400);
     }
   });
 
@@ -149,7 +151,7 @@ export function createHttpApp(
       await transports[sessionId].handleRequest(req, res);
       forget(sessionId);
     } else {
-      badRequest(res, "Invalid or missing session ID");
+      badRequest(res, "Invalid or missing session ID", sessionId ? 404 : 400);
     }
   });
 
